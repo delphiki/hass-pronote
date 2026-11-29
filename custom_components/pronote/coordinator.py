@@ -353,7 +353,10 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         try:
             discussions = await self.hass.async_add_executor_job(client.discussions)
-            self.data["discussions"] = discussions[:DISCUSSIONS_LIMIT]
+            # trash and drafts are not conversations to follow
+            self.data["discussions"] = [
+                d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
+            ][:DISCUSSIONS_LIMIT]
         except Exception as ex:
             self.data["discussions"] = None
             _LOGGER.info("Error getting discussions from pronote: %s", ex)
