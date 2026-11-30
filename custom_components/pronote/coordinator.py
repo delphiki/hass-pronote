@@ -8,6 +8,7 @@ from typing import Any
 
 import logging
 from pronotepy.dataClasses import Period as PronotePeriod
+from pronotepy.exceptions import ParsingError
 from .pronote_helper import *
 from .pronote_formatter import *
 import re
@@ -122,6 +123,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
+        self._ical_unavailable = False
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         """Get the latest data from Pronote and updates the state."""
@@ -411,9 +413,14 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # iCal
         try:
-            self.data["ical_url"] = await self.hass.async_add_executor_job(
-                client.export_ical
-            )
+            if not self._ical_unavailable:
+                self.data["ical_url"] = await self.hass.async_add_executor_job(
+                    client.export_ical
+                )
+        except ParsingError:
+            # The school does not publish the iCal export, stop asking
+            self._ical_unavailable = True
+            _LOGGER.info("iCal export is not published by this establishment")
         except Exception as ex:
             _LOGGER.info("Error getting ical_url from pronote: %s", ex)
 
