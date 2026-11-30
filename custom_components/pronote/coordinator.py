@@ -335,6 +335,17 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["homework_period"] = None
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
+        # The window moves by a day at midnight: homework on its last day may be old
+        horizon = today + timedelta(days=HOMEWORK_MAX_DAYS)
+        self.compare_data(
+            previous_data,
+            "homework_period",
+            ["date", "subject", "description"],
+            "new_homework",
+            lambda hw: hw,
+            lambda hw: hw["date"] < horizon,
+        )
+
         # Information and Surveys
         try:
             date_from = datetime.combine(today - timedelta(days=INFO_SURVEY_LIMIT_MAX_DAYS), datetime.min.time())
@@ -350,6 +361,21 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         except Exception as ex:
             self.data["information_and_surveys"] = None
             _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
+
+        # Attributes only: format_information_and_survey may fetch the content
+        self.compare_data(
+            previous_data,
+            "information_and_surveys",
+            ["title", "creation_date", "author"],
+            "new_information",
+            lambda info: {
+                "title": info.title,
+                "author": info.author,
+                "creation_date": info.creation_date,
+                "category": info.category,
+                "survey": info.survey,
+            },
+        )
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         # a refused call makes pronotepy reset the session, which breaks the fetches below
@@ -541,7 +567,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         return self.data
 
     def compare_data(
-            self, previous_data, data_key, compare_keys, event_type, format_func
+            self, previous_data, data_key, compare_keys, event_type, format_func,
+            item_filter=None
     ):
         if (
                 previous_data is not None
@@ -550,6 +577,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         ):
             not_found_items = []
             for item in self.data[data_key]:
+                if item_filter is not None and not item_filter(item):
+                    continue
                 found = False
                 for previous_item in previous_data[data_key]:
                     if {
