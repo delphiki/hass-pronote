@@ -122,6 +122,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
+        self._homework_horizon = None
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         """Get the latest data from Pronote and updates the state."""
@@ -335,15 +336,17 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["homework_period"] = None
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
-        # The window moves by a day at midnight: homework on its last day may be old
+        # At midnight the window gains a day: homework beyond the previous horizon may be old
         horizon = today + timedelta(days=HOMEWORK_MAX_DAYS)
+        previous_horizon = self._homework_horizon or horizon
+        self._homework_horizon = horizon
         self.compare_data(
             previous_data,
             "homework_period",
             ["date", "subject", "description"],
             "new_homework",
             lambda hw: hw,
-            lambda hw: hw["date"] < horizon,
+            lambda hw: hw["date"] <= previous_horizon,
         )
 
         # Information and Surveys
