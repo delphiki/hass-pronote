@@ -25,6 +25,7 @@ from .const import (
     LESSON_MAX_DAYS,
     LESSON_NEXT_DAY_SEARCH_LIMIT,
     HOMEWORK_MAX_DAYS,
+    ICAL_MAX_FAILURES,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
     DISCUSSIONS_TAB,
@@ -123,7 +124,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
-        self._ical_unavailable = False
+        self._ical_failures = 0
+        self._ical_retry_day = None
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         """Get the latest data from Pronote and updates the state."""
@@ -413,14 +415,18 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # iCal
         try:
-            if not self._ical_unavailable:
+            if self._ical_retry_day is None or today >= self._ical_retry_day:
                 self.data["ical_url"] = await self.hass.async_add_executor_job(
                     client.export_ical
                 )
+                self._ical_failures = 0
+                self._ical_retry_day = None
         except ParsingError:
-            # The school does not publish the iCal export, stop asking
-            self._ical_unavailable = True
-            _LOGGER.info("iCal export is not published by this establishment")
+            # Not published by the school, or one bad response: give up for the day after 3 in a row
+            self._ical_failures += 1
+            if self._ical_failures >= ICAL_MAX_FAILURES:
+                self._ical_retry_day = today + timedelta(days=1)
+                _LOGGER.info("iCal export not available, next try tomorrow")
         except Exception as ex:
             _LOGGER.info("Error getting ical_url from pronote: %s", ex)
 
