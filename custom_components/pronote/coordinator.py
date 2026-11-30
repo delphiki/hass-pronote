@@ -26,6 +26,7 @@ from .const import (
     HOMEWORK_MAX_DAYS,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
+    DISCUSSIONS_TAB,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
@@ -352,6 +353,9 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         try:
+            # a refused call makes pronotepy reset the session, which breaks the fetches below
+            if DISCUSSIONS_TAB not in client.communication.authorized_onglets:
+                raise Exception("discussions tab not accessible to this account")
             discussions = await self.hass.async_add_executor_job(client.discussions)
             # trash and drafts are not conversations to follow
             self.data["discussions"] = [
