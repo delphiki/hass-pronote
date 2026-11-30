@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from datetime import timedelta
 
@@ -25,8 +26,7 @@ async def async_migrate_entry(hass, config_entry: ConfigEntry) -> bool:
         new = {**config_entry.data}
         new["connection_type"] = "username_password"
 
-        config_entry.version = 2
-        hass.config_entries.async_update_entry(config_entry, data=new)
+        hass.config_entries.async_update_entry(config_entry, data=new, version=2)
 
     _LOGGER.debug("Migration to version %s successful", config_entry.version)
 
@@ -41,6 +41,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await coordinator.async_refresh()
 
+    # Stop polling if credentials are rejected
+    if isinstance(coordinator.last_exception, ConfigEntryAuthFailed):
+        raise coordinator.last_exception
+
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinator": coordinator,
     }
@@ -49,7 +53,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    if not coordinator.last_update_success:
+    def _has_entities() -> bool:
+        # sensor.py creates none without data or outside of any period (holidays)
+        return (
+            coordinator.last_update_success
+            and coordinator.data.get("current_period") is not None
+        )
+
+    if not _has_entities():
         unsub = None
 
         @callback
@@ -61,7 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         @callback
         def _reload_on_recovery() -> None:
-            if coordinator.last_update_success:
+            if _has_entities():
                 _stop_listening()
                 hass.async_create_task(
                     hass.config_entries.async_reload(entry.entry_id)
