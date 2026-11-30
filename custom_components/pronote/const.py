@@ -18,6 +18,8 @@ HOMEWORK_DESC_MAX_LENGTH = 125
 
 # Cap on the discussions exposed as an attribute (HA attribute size limit)
 DISCUSSIONS_LIMIT = 50
+# Pronote tab of the discussions (some schools close it to parents)
+DISCUSSIONS_TAB = 131
 
 # default values for options
 DEFAULT_REFRESH_INTERVAL = 15
