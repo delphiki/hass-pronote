@@ -30,6 +30,7 @@ from .const import (
     LESSON_NEXT_DAY_SEARCH_LIMIT,
     HOMEWORK_MAX_DAYS,
     INFO_SURVEY_LIMIT_MAX_DAYS,
+    DISCUSSIONS_LIMIT,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
@@ -135,12 +136,18 @@ def get_overall_average(period):
     if period is None:
         return None
     try:
-        return period.overall_average
+        overall_average = period.overall_average
     except Exception as ex:
         _LOGGER.info(
             "Error getting overall average from period (%s): %s", period.name, ex
         )
         return None
+    # Pronote gives "17,87", and "-1" when there is no average
+    try:
+        overall_average = float(overall_average.replace(",", "."))
+    except (AttributeError, ValueError):
+        return None
+    return None if overall_average == -1 else overall_average
 
 
 class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
@@ -206,6 +213,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "menus": [],
             "information_and_surveys": [],
             "information_acknowledgments": {},
+            "discussions": [],
             "periods": [],
             "current_period": None,
             "previous_periods": [],
@@ -250,7 +258,12 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                 pass
             # shared across children: only drop this client's periods (incl. ones replaced by a refresh())
             PronotePeriod.instances.difference_update(
-                [p for p in list(PronotePeriod.instances) if p._client is client]
+                [
+                    p
+                    for p in list(PronotePeriod.instances)
+                    # _strip_client_refs already cut the ones reached through the grades
+                    if p._client is client or p._client is None
+                ]
             )
 
     async def _save_credentials(self, client):
@@ -469,6 +482,26 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         await _load_information_and_surveys()
 
+        # Discussions (Pronote order kept: Discussion.date costs one request each)
+        try:
+            discussions = await self.hass.async_add_executor_job(client.discussions)
+            # trash and drafts are not conversations to follow
+            self.data["discussions"] = [
+                d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
+            ][:DISCUSSIONS_LIMIT]
+        except Exception as ex:
+            self.data["discussions"] = None
+            _LOGGER.info("Error getting discussions from pronote: %s", ex)
+
+        # No usable Discussion id in pronotepy: identify by (subject, creator)
+        self.compare_data(
+            previous_data,
+            "discussions",
+            ["subject", "creator"],
+            "new_discussion",
+            format_discussion,
+        )
+
         # Absences
         self.data["absences"] = await self.hass.async_add_executor_job(
             get_absences, current_period
@@ -500,6 +533,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         # Punishments
         self.data["punishments"] = await self.hass.async_add_executor_job(
             get_punishments, current_period
+        )
+        self.compare_data(
+            previous_data,
+            "punishments",
+            ["date", "nature", "giver", "circumstances"],
+            "new_punishment",
+            format_punishment,
         )
 
         # iCal
@@ -601,6 +641,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                     self.data[
                         f"punishments_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_punishments, period)
+                    self.compare_data(
+                        previous_data,
+                        f"punishments_{period_key}",
+                        ["date", "nature", "giver", "circumstances"],
+                        "new_punishment",
+                        format_punishment,
+                    )
                     self.data[
                         f"overall_average_{period_key}"
                     ] = await self.hass.async_add_executor_job(
