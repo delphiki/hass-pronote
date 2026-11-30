@@ -75,9 +75,15 @@ class PronoteCalendar(CoordinatorEntity, CalendarEntity):
         )
         self._event: CalendarEvent | None = None
 
+    async def async_added_to_hass(self) -> None:
+        """Compute the current event from data already fetched at setup."""
+        await super().async_added_to_hass()
+        if self.coordinator.data:
+            self._handle_coordinator_update()
+
     @property
     def event(self) -> CalendarEvent | None:
-        """Return the next upcoming event."""
+        """Return the current or next upcoming event."""
         return self._event
 
     @callback
@@ -89,10 +95,17 @@ class PronoteCalendar(CoordinatorEntity, CalendarEntity):
                 return None
 
             now = datetime.now()
-            current_event = next(
-                event for event in lessons if event.start >= now and now < event.end
+            # Lesson in progress, else the next one (skip canceled lessons,
+            # like async_get_events does)
+            current_event = min(
+                (
+                    event
+                    for event in lessons
+                    if not event.canceled and now < event.end
+                ),
+                key=lambda event: event.start,
             )
-        except StopIteration:
+        except ValueError:
             self._event = None
         else:
             self._event = async_get_calendar_event_from_lessons(
