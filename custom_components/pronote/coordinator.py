@@ -122,7 +122,6 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
-        self._known_items = {}
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         """Get the latest data from Pronote and updates the state."""
@@ -337,7 +336,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
         # "homework" runs to the end of the year: no day enters it at midnight
-        self.notify_new_items(
+        self.compare_data(
+            previous_data,
             "homework",
             ["date", "subject", "description"],
             "new_homework",
@@ -361,7 +361,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
 
         # Attributes only: format_information_and_survey may fetch the content
-        self.notify_new_items(
+        self.compare_data(
+            previous_data,
             "information_and_surveys",
             ["title", "creation_date", "author"],
             "new_information",
@@ -584,25 +585,6 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                     not_found_items.append(item)
             for not_found_item in not_found_items:
                 self.trigger_event(event_type, format_func(not_found_item))
-
-    def notify_new_items(self, data_key, compare_keys, event_type, format_func):
-        """Fire event_type for the items missing from the last successful fetch.
-
-        The known items survive a failed fetch or update, so an error neither
-        loses the items added meanwhile nor fires the whole list again.
-        """
-        items = self.data.get(data_key)
-        known = self._known_items.get(data_key)
-        if items is None or (not items and known):
-            return
-        formatted = [format_func(item) for item in items]
-        keys = [tuple(item[key] for key in compare_keys) for item in formatted]
-        self._known_items[data_key] = set(keys)
-        if known is None:
-            return
-        for key, item in zip(keys, formatted):
-            if key not in known:
-                self.trigger_event(event_type, item)
 
     def trigger_event(self, event_type, event_data):
         event_data = {
