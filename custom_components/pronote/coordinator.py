@@ -167,11 +167,12 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         )
         self.config_entry = entry
         self.pending_marks: list[dict] = []
+        # Keys of the last information list loaded: a refresh empties self.data while it runs
+        self._information_keys: set[str] = set()
 
     def queue_read_mark(self, key: str, read: bool, acknowledge: bool) -> bool:
-        """Queue a read mark for the next refresh. False when the information is not in the current data."""
-        informations = (self.data or {}).get("information_and_surveys") or []
-        if not any(information_key(information) == key for information in informations):
+        """Queue a read mark for the next refresh. False when the information is not in the last loaded list."""
+        if key not in self._information_keys:
             return False
         others = [mark for mark in self.pending_marks if mark["key"] != key]
         self.pending_marks = others[-49:] + [{"key": key, "read": read, "acknowledge": acknowledge}]
@@ -451,34 +452,32 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                 date_from = datetime.combine(today - timedelta(days=INFO_SURVEY_LIMIT_MAX_DAYS), datetime.min.time())
 
                 def _get_information_and_surveys():
+                    informations, acknowledgments = get_information_and_surveys(client, date_from)
                     # Fetch content while the client is alive, the formatter reads pronotepy's cache
-                    information_and_surveys = client.information_and_surveys(date_from)
-                    for information_and_survey in information_and_surveys:
+                    for information_and_survey in informations:
                         try:
                             information_and_survey.content()
                             information_and_survey.attachments()
                         except Exception as ex:
                             _LOGGER.info("Error getting information content from pronote: %s", ex)
-                    return information_and_surveys
+                    return informations, acknowledgments
 
-                information_and_surveys = await self.hass.async_add_executor_job(
-                    _get_information_and_surveys
-                )
+                (
+                    information_and_surveys,
+                    self.data["information_acknowledgments"],
+                ) = await self.hass.async_add_executor_job(_get_information_and_surveys)
                 self.data["information_and_surveys"] = sorted(
                     information_and_surveys,
                     key=lambda information_and_survey: information_and_survey.creation_date,
                     reverse=True,
                 )
+                self._information_keys = {
+                    information_key(information) for information in information_and_surveys
+                }
             except Exception as ex:
                 self.data["information_and_surveys"] = None
-                _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
-            try:
-                self.data["information_acknowledgments"] = await self.hass.async_add_executor_job(
-                    information_acknowledgments, client
-                )
-            except Exception as ex:
                 self.data["information_acknowledgments"] = {}
-                _LOGGER.info("Error getting information acknowledgments from pronote: %s", ex)
+                _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
 
         await _load_information_and_surveys()
 

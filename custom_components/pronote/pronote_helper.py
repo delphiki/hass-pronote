@@ -233,16 +233,26 @@ def _raw_informations(client) -> dict:
     return raws
 
 
-def information_acknowledgments(client) -> dict:
-    """{key: when the reading was confirmed, or None}, from the information list.
+def get_information_and_surveys(client, date_from) -> tuple[list, dict]:
+    """Information and surveys since date_from, and {key: when the reading was confirmed, or None}.
 
-    On a parent account the detail of an information always reads "not answered":
-    only the list ("informationListeContenu") tells who answered and when.
+    One PageActualites request for both. On a parent account the detail of an information always
+    reads "not answered": only the list ("informationListeContenu") tells who answered and when.
     """
-    return {
-        key: ((raw.get("informationListeContenu") or {}).get("reponduLe") or {}).get("V")
-        for key, raw in _raw_informations(client).items()
-    }
+    response = client.post(
+        "PageActualites", 8, {"modesAffActus": {"_T": 26, "V": "[0..3]"}}
+    )
+    informations, acknowledgments = [], {}
+    for mode in response["dataSec"]["data"]["listeModesAff"]:
+        for raw in mode["listeActualites"]["V"]:
+            information = pronotepy.dataClasses.Information(client, raw)
+            acknowledgments[information_key(information)] = (
+                (raw.get("informationListeContenu") or {}).get("reponduLe") or {}
+            ).get("V")
+            # Same filter as pronotepy's information_and_surveys(date_from)
+            if information.start_date is not None and date_from <= information.start_date:
+                informations.append(information)
+    return informations, acknowledgments
 
 
 def mark_information(client, raw: dict, read: bool, acknowledge: bool = False) -> str:
