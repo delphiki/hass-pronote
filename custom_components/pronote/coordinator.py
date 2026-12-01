@@ -31,6 +31,7 @@ from .const import (
     HOMEWORK_MAX_DAYS,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
+    DISCUSSIONS_TAB,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
@@ -463,17 +464,23 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
-        try:
-            (
-                self.data["discussions"],
-                self.data["unread_messages"],
-            ) = await self.hass.async_add_executor_job(
-                get_discussions, client, DISCUSSIONS_LIMIT
-            )
-        except Exception as ex:
+        # a refused call makes pronotepy reset the session, which breaks the fetches below
+        if DISCUSSIONS_TAB not in client.communication.authorized_onglets:
             self.data["discussions"] = None
             self.data["unread_messages"] = None
-            _LOGGER.info("Error getting discussions from pronote: %s", ex)
+            _LOGGER.debug("Discussions tab not accessible to this account")
+        else:
+            try:
+                (
+                    self.data["discussions"],
+                    self.data["unread_messages"],
+                ) = await self.hass.async_add_executor_job(
+                    get_discussions, client, DISCUSSIONS_LIMIT
+                )
+            except Exception as ex:
+                self.data["discussions"] = None
+                self.data["unread_messages"] = None
+                _LOGGER.info("Error getting discussions from pronote: %s", ex)
 
         # No usable Discussion id in pronotepy: identify by (subject, creator)
         self.compare_data(
