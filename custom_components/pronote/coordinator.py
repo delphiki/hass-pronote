@@ -134,9 +134,13 @@ def _parse_averages_tolerant(period):
     services = response["dataSec"]["data"]["listeServices"]["V"]
     averages = []
     for item in services:
+        student = _raw_value(item, "moyEleve")
+        if student is None:
+            # No student average published: skip it, the averages card expects a value
+            continue
         averages.append(
             SimpleNamespace(
-                student=_raw_value(item, "moyEleve"),
+                student=student,
                 class_average=_raw_value(item, "moyClasse"),
                 max=_raw_value(item, "moyMax"),
                 min=_raw_value(item, "moyMin"),
@@ -148,7 +152,8 @@ def _parse_averages_tolerant(period):
                 background_color=(item.get("couleur") or None),
             )
         )
-    return averages
+    # Same as before the fallback when nothing is published: empty sensor
+    return averages or None
 
 
 def get_punishments(period):
