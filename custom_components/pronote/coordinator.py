@@ -122,7 +122,6 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
-        self._homework_horizon = None
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         """Get the latest data from Pronote and updates the state."""
@@ -336,17 +335,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["homework_period"] = None
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
-        # At midnight the window gains a day: homework beyond the previous horizon may be old
-        horizon = today + timedelta(days=HOMEWORK_MAX_DAYS)
-        previous_horizon = self._homework_horizon or horizon
-        self._homework_horizon = horizon
+        # "homework" runs to the end of the year: no day enters it at midnight
         self.compare_data(
             previous_data,
-            "homework_period",
+            "homework",
             ["date", "subject", "description"],
             "new_homework",
             lambda hw: hw,
-            lambda hw: hw["date"] <= previous_horizon,
         )
 
         # Information and Surveys
@@ -570,8 +565,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         return self.data
 
     def compare_data(
-            self, previous_data, data_key, compare_keys, event_type, format_func,
-            item_filter=None
+            self, previous_data, data_key, compare_keys, event_type, format_func
     ):
         if (
                 previous_data is not None
@@ -580,8 +574,6 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         ):
             not_found_items = []
             for item in self.data[data_key]:
-                if item_filter is not None and not item_filter(item):
-                    continue
                 found = False
                 for previous_item in previous_data[data_key]:
                     if {
