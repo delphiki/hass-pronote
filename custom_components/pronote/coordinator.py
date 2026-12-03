@@ -32,6 +32,7 @@ from .const import (
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
     DISCUSSIONS_TAB,
+    DEFAULT_DISCUSSIONS_ENABLED,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
@@ -464,7 +465,11 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         # a refused call makes pronotepy reset the session, which breaks the fetches below
-        if DISCUSSIONS_TAB not in client.communication.authorized_onglets:
+        if not self.config_entry.options.get(
+            "discussions", DEFAULT_DISCUSSIONS_ENABLED
+        ):
+            self.data["discussions"] = None
+        elif DISCUSSIONS_TAB not in client.communication.authorized_onglets:
             self.data["discussions"] = None
             _LOGGER.debug("Discussions tab not accessible to this account")
         else:
