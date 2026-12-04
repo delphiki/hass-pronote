@@ -453,6 +453,15 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["homework_period"] = None
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
+        # "homework" runs to the end of the year: no day enters it at midnight
+        self.compare_data(
+            previous_data,
+            "homework",
+            ["date", "subject", "description"],
+            "new_homework",
+            lambda hw: hw,
+        )
+
         # Information and Surveys
         try:
             date_from = datetime.combine(today - timedelta(days=INFO_SURVEY_LIMIT_MAX_DAYS), datetime.min.time())
@@ -479,6 +488,21 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         except Exception as ex:
             self.data["information_and_surveys"] = None
             _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
+
+        # Attributes only: format_information_and_survey may fetch the content
+        self.compare_data(
+            previous_data,
+            "information_and_surveys",
+            ["title", "creation_date", "author"],
+            "new_information",
+            lambda info: {
+                "title": info.title,
+                "author": info.author,
+                "creation_date": info.creation_date,
+                "category": info.category,
+                "survey": info.survey,
+            },
+        )
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         # a refused call makes pronotepy reset the session, which breaks the fetches below
