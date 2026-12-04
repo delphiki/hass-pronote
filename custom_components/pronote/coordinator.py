@@ -31,6 +31,7 @@ from .const import (
     LESSON_NEXT_DAY_SEARCH_LIMIT,
     HOMEWORK_MAX_DAYS,
     ICAL_MAX_FAILURES,
+    ICAL_TAB,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
     DISCUSSIONS_TAB,
@@ -546,7 +547,10 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # iCal
         try:
-            if self._ical_retry_day is None or today >= self._ical_retry_day:
+            # a refused tab makes pronotepy log in again at every refresh
+            if ICAL_TAB not in client.communication.authorized_onglets:
+                _LOGGER.debug("iCal tab not accessible to this account")
+            elif self._ical_retry_day is None or today >= self._ical_retry_day:
                 self.data["ical_url"] = await self.hass.async_add_executor_job(
                     client.export_ical
                 )
