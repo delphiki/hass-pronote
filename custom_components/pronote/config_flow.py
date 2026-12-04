@@ -54,6 +54,7 @@ from pronotepy.ent import *
 from .qr_scan import async_scan_url, async_setup_scan
 from .const import (
     DOMAIN,
+    DEFAULT_DISCUSSIONS_ENABLED,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
     DEFAULT_LUNCH_BREAK_TIME,
@@ -253,6 +254,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._user_inputs["qr_code_username"] = client.username
         self._user_inputs["qr_code_password"] = client.password
         self._user_inputs["qr_code_uuid"] = client.uuid
+        self._user_inputs["client_identifier"] = client.client_identifier
+        for key in ("account_pin", "device_name"):
+            if user_input.get(key):
+                self._user_inputs[key] = user_input[key]
         self.pronote_client = client
         return True
 
@@ -516,6 +521,12 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             "alarm_offset", DEFAULT_ALARM_OFFSET
                         ),
                     ): int,
+                    vol.Optional(
+                        "discussions",
+                        default=config_entry.options.get(
+                            "discussions", DEFAULT_DISCUSSIONS_ENABLED
+                        ),
+                    ): bool,
                 }
             ),
         )
