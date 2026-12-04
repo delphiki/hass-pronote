@@ -8,7 +8,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import logging
+from pronotepy.dataClasses import Average as PronoteAverage
 from pronotepy.dataClasses import Period as PronotePeriod
+from pronotepy.dataClasses import Util as PronoteUtil
 from pronotepy.exceptions import ParsingError
 from .pronote_helper import *
 from .pronote_formatter import *
@@ -101,20 +103,18 @@ def get_averages(period):
     if period is None:
         return None
     try:
-        averages = period.averages
-        return averages
+        response = period._client.post(
+            "DernieresNotes", 198, {"Periode": {"N": period.id, "L": period.name}}
+        )
+        services = response["dataSec"]["data"]["listeServices"]["V"]
     except Exception as ex:
         _LOGGER.info("Error getting averages from period (%s): %s", period.name, ex)
-    # Fallback: some establishments only publish the student's average and
-    # not the class average / min / max, which makes pronotepy raise a
-    # ParsingError on every subject. Parse the raw reply tolerantly instead.
-    try:
-        return _parse_averages_tolerant(period)
-    except Exception as ex:
-        _LOGGER.info(
-            "Error getting averages (fallback) from period (%s): %s", period.name, ex
-        )
         return None
+    try:
+        return [PronoteAverage(service) for service in services]
+    except Exception:
+        # some schools leave out the class average/min/max, or a subject has no average yet
+        return _parse_averages_tolerant(services)
 
 
 def _raw_value(item: dict, key: str):
@@ -125,24 +125,19 @@ def _raw_value(item: dict, key: str):
     if isinstance(value, str) and "|" in value:
         # Pronote special grades ("|1" = Absent, ...): same translation as pronotepy
         try:
-            from pronotepy.dataClasses import Util
-
-            return Util.grade_parse(value)
+            return PronoteUtil.grade_parse(value)
         except Exception:
             return None
     return value
 
 
-def _parse_averages_tolerant(period):
-    response = period._client.post(
-        "DernieresNotes", 198, {"Periode": {"N": period.id, "L": period.name}}
-    )
-    services = response["dataSec"]["data"]["listeServices"]["V"]
+def _parse_averages_tolerant(services):
     averages = []
     for item in services:
         student = _raw_value(item, "moyEleve")
-        if student is None:
-            # No student average published: skip it, the averages card expects a value
+        out_of = _raw_value(item, "baremeMoyEleve")
+        if student is None or out_of is None:
+            # the averages card needs both
             continue
         averages.append(
             SimpleNamespace(
@@ -150,7 +145,7 @@ def _parse_averages_tolerant(period):
                 class_average=_raw_value(item, "moyClasse"),
                 max=_raw_value(item, "moyMax"),
                 min=_raw_value(item, "moyMin"),
-                out_of=_raw_value(item, "baremeMoyEleve"),
+                out_of=out_of,
                 default_out_of=_raw_value(item, "baremeMoyEleveParDefaut") or "",
                 subject=SimpleNamespace(
                     id=item.get("N"), name=item.get("L"), groups=False
