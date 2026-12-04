@@ -572,7 +572,11 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                     self.data["discussions"],
                     self.data["unread_messages"],
                 ) = await self.hass.async_add_executor_job(
-                    get_discussions, client, DISCUSSIONS_LIMIT
+                    get_discussions,
+                    client,
+                    DISCUSSIONS_LIMIT,
+                    (previous_data or {}).get("discussions"),
+                    (previous_data or {}).get("unread_messages"),
                 )
             except Exception as ex:
                 self.data["discussions"] = None
