@@ -213,10 +213,14 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "pronote_version": None,
         }
 
+        # HA cancels async_add_executor_job futures at stop, but the login thread
+        # keeps going and spends the token: keep the new one
+        login = self.hass.loop.run_in_executor(None, get_pronote_client, config_data)
         try:
-            client = await self.hass.async_add_executor_job(
-                get_pronote_client, config_data
-            )
+            client = await asyncio.shield(login)
+        except asyncio.CancelledError:
+            self.hass.async_create_task(self._save_late_login(login))
+            raise
         except AUTH_ERRORS as err:
             # Stop polling and ask the user for new auth
             self.data = previous_data
@@ -255,6 +259,15 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                     if p._client is client or p._client is None
                 ]
             )
+
+    async def _save_late_login(self, login):
+        """Save the token rotated by a login whose refresh was cancelled."""
+        try:
+            client = await login
+            if client is not None:
+                await self._save_credentials(client)
+        except Exception as ex:
+            _LOGGER.warning("Error saving pronote credentials: %s", ex)
 
     async def _save_credentials(self, client):
         new_creds = await self.hass.async_add_executor_job(client.export_credentials)
