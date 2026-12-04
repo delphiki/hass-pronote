@@ -9,6 +9,7 @@ from typing import Any
 
 import logging
 from pronotepy.dataClasses import Period as PronotePeriod
+from pronotepy.exceptions import ParsingError
 from .pronote_helper import *
 from .pronote_formatter import *
 import re
@@ -29,6 +30,7 @@ from .const import (
     LESSON_MAX_DAYS,
     LESSON_NEXT_DAY_SEARCH_LIMIT,
     HOMEWORK_MAX_DAYS,
+    ICAL_MAX_FAILURES,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
     DISCUSSIONS_TAB,
@@ -167,6 +169,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
+        self._ical_failures = 0
+        self._ical_retry_day = None
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         previous_data = None if self.data is None else self.data.copy()
@@ -542,9 +546,18 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # iCal
         try:
-            self.data["ical_url"] = await self.hass.async_add_executor_job(
-                client.export_ical
-            )
+            if self._ical_retry_day is None or today >= self._ical_retry_day:
+                self.data["ical_url"] = await self.hass.async_add_executor_job(
+                    client.export_ical
+                )
+                self._ical_failures = 0
+                self._ical_retry_day = None
+        except ParsingError:
+            # Not published by the school, or one bad response: give up for the day after 3 in a row
+            self._ical_failures += 1
+            if self._ical_failures >= ICAL_MAX_FAILURES:
+                self._ical_retry_day = today + timedelta(days=1)
+                _LOGGER.info("iCal export not available, next try tomorrow")
         except Exception as ex:
             _LOGGER.info("Error getting ical_url from pronote: %s", ex)
 
