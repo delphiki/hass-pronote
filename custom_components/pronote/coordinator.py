@@ -561,6 +561,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "discussions", DEFAULT_DISCUSSIONS_ENABLED
         ):
             self.data["discussions"] = None
+            self.data["unread_messages"] = None
         elif DISCUSSIONS_TAB not in client.communication.authorized_onglets:
             self.data["discussions"] = None
             self.data["unread_messages"] = None
