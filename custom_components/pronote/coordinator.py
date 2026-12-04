@@ -259,6 +259,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "menus": [],
             "information_and_surveys": [],
             "discussions": [],
+            "unread_messages": [],
             "periods": [],
             "current_period": None,
             "previous_periods": [],
@@ -560,18 +561,26 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "discussions", DEFAULT_DISCUSSIONS_ENABLED
         ):
             self.data["discussions"] = None
+            self.data["unread_messages"] = None
         elif DISCUSSIONS_TAB not in client.communication.authorized_onglets:
             self.data["discussions"] = None
+            self.data["unread_messages"] = None
             _LOGGER.debug("Discussions tab not accessible to this account")
         else:
             try:
-                discussions = await self.hass.async_add_executor_job(client.discussions)
-                # trash and drafts are not conversations to follow
-                self.data["discussions"] = [
-                    d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
-                ][:DISCUSSIONS_LIMIT]
+                (
+                    self.data["discussions"],
+                    self.data["unread_messages"],
+                ) = await self.hass.async_add_executor_job(
+                    get_discussions,
+                    client,
+                    DISCUSSIONS_LIMIT,
+                    (previous_data or {}).get("discussions"),
+                    (previous_data or {}).get("unread_messages"),
+                )
             except Exception as ex:
                 self.data["discussions"] = None
+                self.data["unread_messages"] = None
                 _LOGGER.info("Error getting discussions from pronote: %s", ex)
 
         # No usable Discussion id in pronotepy: identify by (subject, creator)
@@ -581,6 +590,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ["subject", "creator"],
             "new_discussion",
             format_discussion,
+        )
+        self.compare_data(
+            previous_data,
+            "unread_messages",
+            ["subject", "creator", "author", "date"],
+            "new_message",
+            lambda message: message,
         )
 
         # Absences

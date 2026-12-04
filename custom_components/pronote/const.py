@@ -21,6 +21,7 @@ HOMEWORK_DESC_MAX_LENGTH = 125
 
 # Cap on the discussions exposed as an attribute (HA attribute size limit)
 DISCUSSIONS_LIMIT = 50
+MESSAGE_CONTENT_MAX_LENGTH = 4000
 # Pronote tab of the discussions (some schools close it to parents)
 DISCUSSIONS_TAB = 131
 
