@@ -58,10 +58,18 @@ def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
     except Exception as ex:
         _LOGGER.info("Error getting periods from pronote: %s", ex)
         return None
-    for period_type in period_types:
+    for kind in period_types:
         for period in periods:
-            if period.name.lower().startswith(period_type):
+            if period.name.lower().startswith(kind):
                 return period
+    if period_type != DEFAULT_PERIOD_TYPE:
+        # a school may not declare the next one yet: stay on the last ended one
+        ended = [
+            p for p in client.periods
+            if p.name.lower().startswith(period_type) and p.end.date() < today
+        ]
+        if ended:
+            return max(ended, key=lambda p: p.end)
     return periods[0] if periods else None
 
 
