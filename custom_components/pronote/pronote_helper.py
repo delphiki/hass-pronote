@@ -357,8 +357,11 @@ def mark_information(client, raw: dict, read: bool, acknowledge: bool = False) -
             "saisieActualite": False,
         },
     )
-    if ((response.get("dataSec") or {}).get("RapportSaisie") or {}).get("_erreurSaisie_"):
-        raise ValueError("PRONOTE refused the request")
+    # Same check as the web client: a refused entry, or a refused request (e.g. insufficient rights)
+    data_sec = response.get("dataSec") or {}
+    signature = data_sec.get("Signature") or {}
+    if (data_sec.get("RapportSaisie") or {}).get("_erreurSaisie_") or signature.get("Erreur"):
+        raise ValueError(signature.get("MessageErreur") or "PRONOTE refused the request")
     return sent
 
 
