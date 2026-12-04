@@ -35,6 +35,8 @@ import pronotepy
 from . import pronotepy_hotfix  # noqa: F401
 ### End Hotfix
 
+from .pronote_formatter import format_unread_message
+
 import json
 import logging
 import re
@@ -205,6 +207,50 @@ def get_client_from_qr_code(data) -> pronotepy.Client | pronotepy.ParentClient |
     if not client.logged_in:
         raise AuthenticationFailed("QR/token login rejected")
     return client
+
+
+def get_discussions(
+    client, limit: int, previous_discussions=None, previous_messages=None
+) -> tuple[list, list]:
+    """Discussions, and the unread messages of those that have some.
+
+    Reading the messages costs one request per discussion and does not mark them as read,
+    so the ones of a discussion unchanged since the previous refresh are reused.
+    """
+    # trash and drafts are not conversations to follow
+    discussions = [
+        d for d in client.discussions() if not {"Trash", "Drafts"} & set(d.labels)
+    ][:limit]
+    known = {}
+    if previous_discussions is not None and previous_messages is not None:
+        known = {_discussion_state(d): [] for d in previous_discussions if d.unread}
+        for message in previous_messages:
+            for state, messages in known.items():
+                if state[:2] == (message["subject"], message["creator"]):
+                    messages.append(message)
+    unread_messages = []
+    for discussion in discussions:
+        if not discussion.unread:
+            continue
+        state = _discussion_state(discussion)
+        if state in known:
+            unread_messages += known[state]
+        else:
+            unread_messages += [
+                format_unread_message(discussion, message)
+                for message in discussion.messages[-discussion.unread:]
+            ]
+    return discussions, unread_messages
+
+
+def _discussion_state(discussion) -> tuple:
+    # no stable id in pronotepy; a new message changes the unread or message count
+    return (
+        discussion.subject,
+        discussion.creator,
+        discussion.unread,
+        len(getattr(discussion, "_possessions", None) or []),
+    )
 
 
 def get_day_start_at(lessons):
