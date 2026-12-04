@@ -36,5 +36,7 @@ DEFAULT_LUNCH_BREAK_TIME = "13:00"
 # trimestres and semestres at once while grading only one of them
 PERIOD_TYPES = ["auto", "trimestre", "semestre", "mi-semestre"]
 DEFAULT_PERIOD_TYPE = "auto"
+# hass.data key: entries whose period type changed, to clean up after the reload
+PERIOD_TYPE_CHANGED = f"{DOMAIN}_period_type_changed"
 
 PLATFORMS = [Platform.SENSOR, Platform.CALENDAR]
