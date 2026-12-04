@@ -212,12 +212,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "pronote_version": None,
         }
 
-        # HA cancels async_add_executor_job futures at stop
+        # HA cancels async_add_executor_job futures at stop, but the login thread
+        # keeps going and spends the token: keep the new one
         login = self.hass.loop.run_in_executor(None, get_pronote_client, config_data)
         try:
             client = await asyncio.shield(login)
         except asyncio.CancelledError:
-            self.hass.async_create_task(self._release_late_login(login))
+            self.hass.async_create_task(self._save_late_login(login))
             raise
         except AUTH_ERRORS as err:
             # Stop polling and ask the user for new auth
@@ -239,35 +240,33 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data = previous_data
             raise
         finally:
-            await self._release_client(client)
+            # A refresh() during the update rotates the token again
+            try:
+                await self._save_credentials(client)
+            except Exception as ex:
+                _LOGGER.warning("Error saving pronote credentials: %s", ex)
+            try:
+                await self.hass.async_add_executor_job(client.communication.session.close)
+            except Exception:
+                pass
+            # shared across children: only drop this client's periods (incl. ones replaced by a refresh())
+            PronotePeriod.instances.difference_update(
+                [
+                    p
+                    for p in list(PronotePeriod.instances)
+                    # _strip_client_refs already cut the ones reached through the grades
+                    if p._client is client or p._client is None
+                ]
+            )
 
-    async def _release_late_login(self, login):
+    async def _save_late_login(self, login):
+        """Save the token rotated by a login whose refresh was cancelled."""
         try:
             client = await login
-        except Exception:
-            return
-        if client is not None:
-            await self._release_client(client)
-
-    async def _release_client(self, client):
-        # A refresh() during the update rotates the token again
-        try:
-            await self._save_credentials(client)
+            if client is not None:
+                await self._save_credentials(client)
         except Exception as ex:
             _LOGGER.warning("Error saving pronote credentials: %s", ex)
-        try:
-            await self.hass.async_add_executor_job(client.communication.session.close)
-        except Exception:
-            pass
-        # shared across children: only drop this client's periods (incl. ones replaced by a refresh())
-        PronotePeriod.instances.difference_update(
-            [
-                p
-                for p in list(PronotePeriod.instances)
-                # _strip_client_refs already cut the ones reached through the grades
-                if p._client is client or p._client is None
-            ]
-        )
 
     async def _save_credentials(self, client):
         new_creds = await self.hass.async_add_executor_job(client.export_credentials)
