@@ -41,28 +41,41 @@ from .const import (
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
+    DEFAULT_PERIOD_TYPE,
     UPDATE_TIMEOUT,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def get_current_period(client):
+def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
     """Current period, falling back on client.periods for parent accounts."""
-    try:
-        return client.current_period
-    except Exception as ex:
-        _LOGGER.info("Error getting current period from pronote: %s", ex)
+    if period_type == DEFAULT_PERIOD_TYPE:
+        try:
+            return client.current_period
+        except Exception as ex:
+            _LOGGER.info("Error getting current period from pronote: %s", ex)
+        period_types = ("trimestre", "semestre")
+    else:
+        period_types = (period_type,)
     today = date.today()
     try:
         periods = [p for p in client.periods if p.start.date() <= today <= p.end.date()]
     except Exception as ex:
         _LOGGER.info("Error getting periods from pronote: %s", ex)
         return None
-    for period_type in ("trimestre", "semestre"):
+    for kind in period_types:
         for period in periods:
-            if period.name.lower().startswith(period_type):
+            if period.name.lower().startswith(kind):
                 return period
+    if period_type != DEFAULT_PERIOD_TYPE:
+        # a school may not declare the next one yet: stay on the last ended one
+        ended = [
+            p for p in client.periods
+            if p.name.lower().startswith(period_type) and p.end.date() < today
+        ]
+        if ended:
+            return max(ended, key=lambda p: p.end)
     return periods[0] if periods else None
 
 
@@ -368,7 +381,9 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         )
 
         current_period = await self.hass.async_add_executor_job(
-            get_current_period, client
+            get_current_period,
+            client,
+            self.config_entry.options.get("period_type", DEFAULT_PERIOD_TYPE),
         )
 
         # Lessons
@@ -689,7 +704,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             _LOGGER.info("Error getting current period from pronote: %s", ex)
 
         # determine previous periods (handle only trimestres and semestres)
-        supported_period_types = ["trimestre", "semestre"]
+        supported_period_types = ["trimestre", "semestre", "mi-semestre"]
         period_type = None
         raw_previous_periods = []
         if raw_current_period is not None:

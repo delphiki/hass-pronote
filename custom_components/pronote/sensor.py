@@ -3,6 +3,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify as ha_slugify
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -22,6 +23,7 @@ from .server_status import PronoteServerStatusSensor, get_pronote_base_url
 
 from .const import (
     DOMAIN,
+    PERIOD_TYPE_CHANGED,
     GRADES_TO_DISPLAY,
     EVALUATIONS_TO_DISPLAY,
     DEFAULT_LUNCH_BREAK_TIME,
@@ -219,6 +221,10 @@ async def async_setup_entry(
             ]
         )
 
+    if config_entry.entry_id in hass.data.get(PERIOD_TYPE_CHANGED, set()):
+        hass.data[PERIOD_TYPE_CHANGED].discard(config_entry.entry_id)
+        _remove_stale_period_sensors(hass, config_entry, coordinator, sensors)
+
     async_add_entities(sensors, False)
 
     known_period_keys = {
@@ -236,6 +242,39 @@ async def async_setup_entry(
             hass.config_entries.async_schedule_reload(config_entry.entry_id)
 
     config_entry.async_on_unload(coordinator.async_add_listener(_reload_on_new_period))
+
+
+# Sensors created for each previous period, named "<kind> <period name>"
+PERIOD_SENSOR_KINDS = (
+    "Grades",
+    "Averages",
+    "Absences",
+    "Delays",
+    "Evaluations",
+    "Punishments",
+    "Overall average",
+)
+
+
+@callback
+def _remove_stale_period_sensors(hass, config_entry, coordinator, sensors) -> None:
+    """Remove the previous-period sensors the new period type no longer creates.
+
+    The ones still created keep their registry entry, with the user's customizations.
+    """
+    prefix = f"{DOMAIN}_{coordinator.data['sensor_prefix']}_"
+    kept = {sensor.unique_id for sensor in sensors}
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, config_entry.entry_id):
+        if (
+            entity.domain == "sensor"
+            and entity.unique_id not in kept
+            and any(
+                entity.unique_id.startswith(f"{prefix}{kind} ")
+                for kind in PERIOD_SENSOR_KINDS
+            )
+        ):
+            registry.async_remove(entity.entity_id)
 
 
 class PronoteGenericSensor(CoordinatorEntity, SensorEntity):
