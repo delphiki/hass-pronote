@@ -9,6 +9,7 @@ from typing import Any
 
 import logging
 from pronotepy.dataClasses import Period as PronotePeriod
+from pronotepy.exceptions import ParsingError
 from .pronote_helper import *
 from .pronote_formatter import *
 import re
@@ -29,8 +30,11 @@ from .const import (
     LESSON_MAX_DAYS,
     LESSON_NEXT_DAY_SEARCH_LIMIT,
     HOMEWORK_MAX_DAYS,
+    ICAL_MAX_FAILURES,
+    ICAL_TAB,
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
+    DISCUSSIONS_TAB,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
@@ -166,6 +170,8 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ),
         )
         self.config_entry = entry
+        self._ical_failures = 0
+        self._ical_retry_day = None
 
     async def _async_update_data(self) -> dict[Platform, dict[str, Any]]:
         previous_data = None if self.data is None else self.data.copy()
@@ -212,10 +218,14 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "pronote_version": None,
         }
 
+        # HA cancels async_add_executor_job futures at stop, but the login thread
+        # keeps going and spends the token: keep the new one
+        login = self.hass.loop.run_in_executor(None, get_pronote_client, config_data)
         try:
-            client = await self.hass.async_add_executor_job(
-                get_pronote_client, config_data
-            )
+            client = await asyncio.shield(login)
+        except asyncio.CancelledError:
+            self.hass.async_create_task(self._save_late_login(login))
+            raise
         except AUTH_ERRORS as err:
             # Stop polling and ask the user for new auth
             self.data = previous_data
@@ -254,6 +264,15 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                     if p._client is client or p._client is None
                 ]
             )
+
+    async def _save_late_login(self, login):
+        """Save the token rotated by a login whose refresh was cancelled."""
+        try:
+            client = await login
+            if client is not None:
+                await self._save_credentials(client)
+        except Exception as ex:
+            _LOGGER.warning("Error saving pronote credentials: %s", ex)
 
     async def _save_credentials(self, client):
         new_creds = await self.hass.async_add_executor_job(client.export_credentials)
@@ -434,6 +453,15 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["homework_period"] = None
             _LOGGER.info("Error getting homework_period from pronote: %s", ex)
 
+        # "homework" runs to the end of the year: no day enters it at midnight
+        self.compare_data(
+            previous_data,
+            "homework",
+            ["date", "subject", "description"],
+            "new_homework",
+            lambda hw: hw,
+        )
+
         # Information and Surveys
         try:
             date_from = datetime.combine(today - timedelta(days=INFO_SURVEY_LIMIT_MAX_DAYS), datetime.min.time())
@@ -461,16 +489,36 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self.data["information_and_surveys"] = None
             _LOGGER.info("Error getting information_and_surveys from pronote: %s", ex)
 
+        # Attributes only: format_information_and_survey may fetch the content
+        self.compare_data(
+            previous_data,
+            "information_and_surveys",
+            ["title", "creation_date", "author"],
+            "new_information",
+            lambda info: {
+                "title": info.title,
+                "author": info.author,
+                "creation_date": info.creation_date,
+                "category": info.category,
+                "survey": info.survey,
+            },
+        )
+
         # Discussions (Pronote order kept: Discussion.date costs one request each)
-        try:
-            discussions = await self.hass.async_add_executor_job(client.discussions)
-            # trash and drafts are not conversations to follow
-            self.data["discussions"] = [
-                d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
-            ][:DISCUSSIONS_LIMIT]
-        except Exception as ex:
+        # a refused call makes pronotepy reset the session, which breaks the fetches below
+        if DISCUSSIONS_TAB not in client.communication.authorized_onglets:
             self.data["discussions"] = None
-            _LOGGER.info("Error getting discussions from pronote: %s", ex)
+            _LOGGER.debug("Discussions tab not accessible to this account")
+        else:
+            try:
+                discussions = await self.hass.async_add_executor_job(client.discussions)
+                # trash and drafts are not conversations to follow
+                self.data["discussions"] = [
+                    d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
+                ][:DISCUSSIONS_LIMIT]
+            except Exception as ex:
+                self.data["discussions"] = None
+                _LOGGER.info("Error getting discussions from pronote: %s", ex)
 
         # No usable Discussion id in pronotepy: identify by (subject, creator)
         self.compare_data(
@@ -523,9 +571,21 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # iCal
         try:
-            self.data["ical_url"] = await self.hass.async_add_executor_job(
-                client.export_ical
-            )
+            # a refused tab makes pronotepy log in again at every refresh
+            if ICAL_TAB not in client.communication.authorized_onglets:
+                _LOGGER.debug("iCal tab not accessible to this account")
+            elif self._ical_retry_day is None or today >= self._ical_retry_day:
+                self.data["ical_url"] = await self.hass.async_add_executor_job(
+                    client.export_ical
+                )
+                self._ical_failures = 0
+                self._ical_retry_day = None
+        except ParsingError:
+            # Not published by the school, or one bad response: give up for the day after 3 in a row
+            self._ical_failures += 1
+            if self._ical_failures >= ICAL_MAX_FAILURES:
+                self._ical_retry_day = today + timedelta(days=1)
+                _LOGGER.info("iCal export not available, next try tomorrow")
         except Exception as ex:
             _LOGGER.info("Error getting ical_url from pronote: %s", ex)
 

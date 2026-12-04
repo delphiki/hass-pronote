@@ -8,6 +8,9 @@ EVENT_TYPE = "pronote_event"
 LESSON_MAX_DAYS = 15
 LESSON_NEXT_DAY_SEARCH_LIMIT = 30
 HOMEWORK_MAX_DAYS = 15
+ICAL_MAX_FAILURES = 3
+# Pronote tab of the iCal export
+ICAL_TAB = 16
 
 GRADES_TO_DISPLAY = 11
 EVALUATIONS_TO_DISPLAY = 15
@@ -18,6 +21,8 @@ HOMEWORK_DESC_MAX_LENGTH = 125
 
 # Cap on the discussions exposed as an attribute (HA attribute size limit)
 DISCUSSIONS_LIMIT = 50
+# Pronote tab of the discussions (some schools close it to parents)
+DISCUSSIONS_TAB = 131
 
 # default values for options
 DEFAULT_REFRESH_INTERVAL = 15

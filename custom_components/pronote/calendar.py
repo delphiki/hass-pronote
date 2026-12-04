@@ -4,7 +4,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.dt import get_time_zone
 from zoneinfo import ZoneInfo
 
@@ -79,33 +79,27 @@ class PronoteCalendar(CoordinatorEntity, CalendarEntity):
             manufacturer="Pronote",
             model=self.coordinator.data["child_info"].name,
         )
-        self._event: CalendarEvent | None = None
 
     @property
     def event(self) -> CalendarEvent | None:
-        """Return the next upcoming event."""
-        return self._event
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-        try:
-            lessons = self.coordinator.data["lessons_period"]
-            if lessons is None:
-                return None
-
-            now = datetime.now()
-            current_event = next(
-                event for event in lessons if event.start >= now and now < event.end
-            )
-        except StopIteration:
-            self._event = None
-        else:
-            self._event = async_get_calendar_event_from_lessons(
-                current_event, self.hass.config.time_zone, self.unique_id
-            )
-
-        super()._handle_coordinator_update()
+        """Return the lesson in progress, else the next one."""
+        # Not cached: when HA rewrites the state at the end of a lesson, this
+        # moves on to the next one without waiting for a refresh
+        now = dt_util.now().replace(tzinfo=None)
+        lesson = min(
+            (
+                lesson
+                for lesson in self.coordinator.data.get("lessons_period") or []
+                if not lesson.canceled and now < lesson.end
+            ),
+            key=lambda lesson: lesson.start,
+            default=None,
+        )
+        if lesson is None:
+            return None
+        return async_get_calendar_event_from_lessons(
+            lesson, self.hass.config.time_zone, self.unique_id
+        )
 
     async def async_get_events(
         self,
