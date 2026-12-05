@@ -54,9 +54,12 @@ from pronotepy.ent import *
 from .qr_scan import async_scan_url, async_setup_scan
 from .const import (
     DOMAIN,
+    DEFAULT_DISCUSSIONS_ENABLED,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
     DEFAULT_LUNCH_BREAK_TIME,
+    DEFAULT_PERIOD_TYPE,
+    PERIOD_TYPES,
 )
 
 
@@ -544,6 +547,22 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                             "alarm_offset", DEFAULT_ALARM_OFFSET
                         ),
                     ): int,
+                    vol.Optional(
+                        "discussions",
+                        default=config_entry.options.get(
+                            "discussions", DEFAULT_DISCUSSIONS_ENABLED
+                        ),
+                    ): bool,
+                    vol.Optional(
+                        "period_type",
+                        default=config_entry.options.get(
+                            "period_type", DEFAULT_PERIOD_TYPE
+                        ),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=PERIOD_TYPES, translation_key="period_type"
+                        )
+                    ),
                 }
             ),
         )
