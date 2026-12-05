@@ -74,6 +74,9 @@ PRONOTE_ERRORS = {
 
 
 def pronote_error(err) -> str | None:
+    if isinstance(err, pronotepy.exceptions.ExpiredObject):
+        # pronotepy raises it for G=22 without setting the code
+        return PRONOTE_ERRORS[22]
     if not isinstance(err, pronotepy.exceptions.PronoteAPIError):
         return None
     return PRONOTE_ERRORS.get(err.pronote_error_code)
