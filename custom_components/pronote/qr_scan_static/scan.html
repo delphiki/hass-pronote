@@ -195,9 +195,11 @@ async function readPicture(file) {
     if (typeof jsQR === "undefined") await loadScript(JSQR_URL);
     const image = await createImageBitmap(file);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    canvas.width = image.width;
-    canvas.height = image.height;
-    ctx.drawImage(image, 0, 0);
+    // phone photos are too big for iOS canvases and slow to read
+    const scale = Math.min(1, 2048 / Math.max(image.width, image.height));
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const text = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data;
     if (!text) return say("Aucun QR code lisible dans cette image.", "No readable QR code in this picture.", "err");
     if (!isPronoteQr(text)) return say("Ce n'est pas un QR code Pronote.", "This is not a Pronote QR code.", "err");
