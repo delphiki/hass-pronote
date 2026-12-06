@@ -48,6 +48,10 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+# Lists of the current period: they switch to another period when it changes
+CURRENT_PERIOD_KEYS = frozenset({"grades", "absences", "delays", "evaluations", "punishments"})
+
+
 def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
     """Current period, falling back on client.periods for parent accounts."""
     if period_type == DEFAULT_PERIOD_TYPE:
@@ -385,6 +389,20 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             client,
             self.config_entry.options.get("period_type", DEFAULT_PERIOD_TYPE),
         )
+        # When the current period changes (end of a term, or the school moves the dates), the
+        # lists of the current period switch to another one: comparing them would announce old
+        # items as new
+        previous_period = getattr((previous_data or {}).get("current_period"), "name", None)
+        self._period_changed = (
+            previous_period is not None
+            and getattr(current_period, "name", None) != previous_period
+        )
+        if self._period_changed:
+            _LOGGER.info(
+                "Current period changed (%s -> %s): no new_* events for its lists on this refresh",
+                previous_period,
+                getattr(current_period, "name", None),
+            )
 
         # Lessons
         try:
@@ -808,7 +826,11 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             self, previous_data, data_key, compare_keys, event_type, format_func
     ):
         if (
-                previous_data is not None
+                not (
+                    getattr(self, "_period_changed", False)
+                    and data_key in CURRENT_PERIOD_KEYS
+                )
+                and previous_data is not None
                 and previous_data.get(data_key) is not None
                 and self.data.get(data_key) is not None
         ):
