@@ -41,11 +41,15 @@ async def async_setup_scan(hass: HomeAssistant) -> None:
 
 
 def async_scan_url(hass: HomeAssistant, flow_id: str) -> str | None:
-    """Absolute HTTPS URL of the scan page, None without an HTTPS URL."""
+    """Absolute URL of the scan page, HTTPS when available (the camera needs it)."""
     try:
-        base = get_url(hass, require_ssl=True, prefer_external=True)
+        base = get_url(hass, require_ssl=True, prefer_external=True, allow_ip=True)
     except NoURLAvailableError:
-        return None
+        # without HTTPS the page can still read a picture of the QR code
+        try:
+            base = get_url(hass, prefer_external=True, allow_ip=True)
+        except NoURLAvailableError:
+            return None
     return base + URL_PATH.format(flow_id=flow_id)
 
 

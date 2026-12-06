@@ -16,6 +16,8 @@
   #qr { display: inline-block; background: #fff; padding: 8px; border-radius: 12px; line-height: 0; }
   #qr svg { width: 240px; height: 240px; }
   #handoff a { color: #8ab4f8; }
+  #picture { max-width: 420px; margin: 16px auto; line-height: 1.4; }
+  #picture input { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -31,6 +33,7 @@
 </div>
 <video id="video" playsinline muted hidden></video>
 <div id="status"></div>
+<p id="picture"><label>Choisissez une image du QR code (capture d'écran, photo), ou collez-la avec Ctrl+V.<br><small>Pick a picture of the QR code (screenshot, photo), or paste it with Ctrl+V.</small><br><input type="file" id="file" accept="image/*"></label></p>
 <canvas id="canvas" hidden></canvas>
 <script>
 const JSQR_URL = "__STATIC_URL__/jsQR.js";
@@ -92,8 +95,9 @@ async function send(text) {
     say("Erreur réseau, visez à nouveau le QR code.", "Network error, aim at the QR code again.", "err");
     return;
   }
-  video.srcObject.getTracks().forEach((track) => track.stop());
+  video.srcObject?.getTracks().forEach((track) => track.stop());
   if (resp.ok) {
+    document.getElementById("picture").hidden = true;
     say("✅ QR code transmis. Vous pouvez fermer cet onglet et revenir à Home Assistant.", "✅ QR code sent. You can close this tab and go back to Home Assistant.", "ok");
   } else if (resp.status === 404) {
     say("Cette demande a expiré, relancez l'ajout dans Home Assistant.", "This request has expired, start again from Home Assistant.", "err");
@@ -126,10 +130,10 @@ async function tick() {
 }
 
 async function startCamera() {
-  video.hidden = false;
   if (!window.isSecureContext || !navigator.mediaDevices) {
-    return say("Le scan nécessite d'accéder à Home Assistant en HTTPS.", "Scanning needs Home Assistant to be accessed over HTTPS.", "err");
+    return say("Sans HTTPS, la caméra n'est pas disponible.", "Without HTTPS the camera is not available.");
   }
+  video.hidden = false;
   try {
     await setupDecoder();
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
@@ -151,6 +155,8 @@ function isPhone() {
 
 // on a computer: show this page as a QR code for the phone, until the flow moves on
 async function showHandoff() {
+  // without HTTPS the phone would not get the camera either
+  if (!window.isSecureContext) return startCamera();
   const handoff = document.getElementById("handoff");
   handoff.hidden = false;
   try {
@@ -180,6 +186,29 @@ async function showHandoff() {
     startCamera();
   };
 }
+
+async function readPicture(file) {
+  if (done) return;
+  if (!file) return say("Pas d'image dans le presse-papier.", "No picture in the clipboard.", "err");
+  say("Lecture de l'image…", "Reading the picture…");
+  try {
+    if (typeof jsQR === "undefined") await loadScript(JSQR_URL);
+    const image = await createImageBitmap(file);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    canvas.width = image.width;
+    canvas.height = image.height;
+    ctx.drawImage(image, 0, 0);
+    const text = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data;
+    if (!text) return say("Aucun QR code lisible dans cette image.", "No readable QR code in this picture.", "err");
+    if (!isPronoteQr(text)) return say("Ce n'est pas un QR code Pronote.", "This is not a Pronote QR code.", "err");
+    await send(text);
+  } catch (e) {
+    say("Erreur de lecture : " + e.message, "Read error: " + e.message, "err");
+  }
+}
+
+document.getElementById("file").onchange = (event) => event.target.files[0] && readPicture(event.target.files[0]);
+document.addEventListener("paste", (event) => readPicture([...event.clipboardData.items].find((item) => item.type.startsWith("image/"))?.getAsFile()));
 
 isPhone() ? startCamera() : showHandoff();
 </script>

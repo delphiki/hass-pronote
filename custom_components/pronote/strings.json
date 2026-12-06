@@ -57,7 +57,7 @@
       },
       "qr_scan": {
         "title": "Scan the QR code",
-        "description": "[Open the scan page]({url}), allow the camera and aim at the QR code shown by Pronote."
+        "description": "[Open the scan page]({url}), allow the camera and aim at the QR code shown by Pronote, or pick a picture of it (screenshot, photo)."
       },
       "qr_scan_pin": {
         "title": "QR code PIN",
@@ -93,12 +93,12 @@
         "description": "Pronote credentials for {name} are no longer valid. How do you want to give the new QR code?",
         "menu_options": {
           "reauth_confirm": "Paste the QR code JSON",
-          "reauth_scan": "Experimental: scan QR code from your phone"
+          "reauth_scan": "Experimental: scan QR code from your phone, or pick a picture of it"
         }
       },
       "reauth_scan": {
         "title": "Scan the new QR code",
-        "description": "[Open the scan page]({url}), allow the camera and aim at the new QR code shown by Pronote."
+        "description": "[Open the scan page]({url}), allow the camera and aim at the new QR code shown by Pronote, or pick a picture of it (screenshot, photo)."
       },
       "reauth_scan_pin": {
         "title": "QR code PIN",
@@ -172,7 +172,7 @@
       "options": {
         "username_password": "Username and password",
         "qrcode": "QR code",
-        "qrcode_scan": "Experimental: scan the QR code from your phone"
+        "qrcode_scan": "Experimental: scan the QR code from your phone, or pick a picture of it"
       }
     },
     "account_type": {
