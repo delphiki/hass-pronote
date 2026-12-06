@@ -98,6 +98,7 @@ async function send(text) {
   video.srcObject?.getTracks().forEach((track) => track.stop());
   if (resp.ok) {
     document.getElementById("picture").hidden = true;
+    document.getElementById("handoff").hidden = true;
     say("✅ QR code transmis. Vous pouvez fermer cet onglet et revenir à Home Assistant.", "✅ QR code sent. You can close this tab and go back to Home Assistant.", "ok");
   } else if (resp.status === 404) {
     say("Cette demande a expiré, relancez l'ajout dans Home Assistant.", "This request has expired, start again from Home Assistant.", "err");
@@ -177,6 +178,7 @@ async function showHandoff() {
     }
     clearInterval(poll);
     handoff.hidden = true;
+    document.getElementById("picture").hidden = true;
     say("✅ Étape terminée. Vous pouvez fermer cet onglet et revenir à Home Assistant.", "✅ Step done. You can close this tab and go back to Home Assistant.", "ok");
   }, 3000);
   document.getElementById("use-here").onclick = (event) => {
