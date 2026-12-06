@@ -269,24 +269,21 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return await self.async_step_nickname()
 
     async def _async_scan_step(
-        self, step_id: str, user_input: dict | None, next_step_id: str, no_https
+        self, step_id: str, user_input: dict | None, next_step_id: str
     ) -> FlowResult:
-        """Open the scan page (external step), or call `no_https` without HTTPS."""
+        """Open the scan page (external step)."""
         if user_input is not None:
             self._scanned_qr = user_input["qr_code_json"]
             return self.async_external_step_done(next_step_id=next_step_id)
         await async_setup_scan(self.hass)
-        if (url := async_scan_url(self.hass, self.flow_id)) is None:
-            return no_https({"base": "https_required"})
+        url = async_scan_url(self.hass, self.flow_id)
         return self.async_external_step(
             step_id=step_id, url=url, description_placeholders={"url": url}
         )
 
     async def async_step_qr_scan(self, user_input: dict | None = None) -> FlowResult:
-        """Scan the QR code with the phone camera."""
-        return await self._async_scan_step(
-            "qr_scan", user_input, "qr_scan_pin", self._async_show_qr_code_login
-        )
+        """Scan the QR code with the phone camera, or read a picture of it."""
+        return await self._async_scan_step("qr_scan", user_input, "qr_scan_pin")
 
     async def async_step_qr_scan_pin(
         self, user_input: dict | None = None
@@ -421,10 +418,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth_scan(self, user_input: dict | None = None) -> FlowResult:
-        """Scan the new QR code with the phone camera."""
-        return await self._async_scan_step(
-            "reauth_scan", user_input, "reauth_scan_pin", self._async_show_reauth_confirm
-        )
+        """Scan the new QR code with the phone camera, or read a picture of it."""
+        return await self._async_scan_step("reauth_scan", user_input, "reauth_scan_pin")
 
     async def async_step_reauth_scan_pin(
         self, user_input: dict | None = None

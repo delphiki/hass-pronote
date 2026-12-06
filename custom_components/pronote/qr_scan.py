@@ -1,4 +1,4 @@
-"""Scan the Pronote QR code with the phone camera, from the config flow.
+"""Read the Pronote QR code (phone camera or picture) from the config flow.
 
 The config flow opens the scan page as an external step. The page decodes the
 QR code in the browser and posts its content back here, which feeds the flow.
@@ -40,17 +40,18 @@ async def async_setup_scan(hass: HomeAssistant) -> None:
     hass.http.register_view(QrScanView(page.replace("__STATIC_URL__", STATIC_URL)))
 
 
-def async_scan_url(hass: HomeAssistant, flow_id: str) -> str | None:
+def async_scan_url(hass: HomeAssistant, flow_id: str) -> str:
     """URL of the scan page, HTTPS when available (the camera needs it)."""
     path = URL_PATH.format(flow_id=flow_id)
     try:
-        return get_url(hass, require_ssl=True, prefer_external=True, allow_ip=True) + path
+        base = get_url(hass, require_ssl=True, prefer_external=True, allow_ip=True)
     except NoURLAvailableError:
         # without HTTPS the page can still read a picture of the QR code: open it on
         # the address the browser already uses for Home Assistant
         if (request := current_request.get()) is None:
             return path
         return f"{request.scheme}://{request.host}{path}"
+    return base + path
 
 
 def _is_pronote_qr(text: str) -> bool:

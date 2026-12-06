@@ -7,8 +7,7 @@
         "error": {
             "cannot_connect": "Impossible de se connecter",
             "invalid_auth": "Erreur d'authentification",
-            "unknown": "Une erreur est survenue",
-            "https_required": "Le scan nécessite d'accéder à Home Assistant en HTTPS. Sinon, utilisez l'option QR code et collez le contenu JSON."
+            "unknown": "Une erreur est survenue"
         },
         "step": {
             "parent": {
