@@ -334,6 +334,11 @@ def mark_information(client, raw: dict, read: bool, acknowledge: bool = False) -
                 }
             ]
             sent = "acknowledged"
+        else:
+            _LOGGER.warning(
+                "Pronote information %s does not ask to confirm its reading (survey?), only marked as read",
+                information_key(information),
+            )
     response = client.post(
         "SaisieActualites",
         8,

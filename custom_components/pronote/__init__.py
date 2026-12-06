@@ -29,6 +29,33 @@ MARK_AS_READ_SCHEMA = vol.Schema(
 )
 
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the actions, even when no entry is loaded."""
+
+    async def _mark_as_read(call: ServiceCall) -> None:
+        """Queue the mark on the first entry that knows the key, and refresh it.
+
+        The mark is applied with the client of the regular update. The read state is shared by
+        the account, so one entry is enough when several children are set up.
+        """
+        for data in hass.data.get(DOMAIN, {}).values():
+            coordinator = data["coordinator"]
+            if coordinator.queue_read_mark(
+                call.data["key"], call.data["read"], call.data["acknowledge"]
+            ):
+                await coordinator.async_request_refresh()
+                return
+        raise ServiceValidationError(f"Unknown information key: {call.data['key']}")
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_MARK_AS_READ, _mark_as_read, schema=MARK_AS_READ_SCHEMA
+    )
+    return True
+
+
 async def async_migrate_entry(hass, config_entry: ConfigEntry) -> bool:
     """Migrate old entry."""
     _LOGGER.debug("Migrating from version %s", config_entry.version)
@@ -60,26 +87,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinator": coordinator,
     }
-
-    if not hass.services.has_service(DOMAIN, SERVICE_MARK_AS_READ):
-
-        async def _mark_as_read(call: ServiceCall) -> None:
-            """Queue the mark and refresh: it is applied with the client of the regular update."""
-            coordinators = [
-                data["coordinator"]
-                for data in hass.data[DOMAIN].values()
-                if data["coordinator"].queue_read_mark(
-                    call.data["key"], call.data["read"], call.data["acknowledge"]
-                )
-            ]
-            if not coordinators:
-                raise ServiceValidationError(f"Unknown information key: {call.data['key']}")
-            for coordinator in coordinators:
-                await coordinator.async_request_refresh()
-
-        hass.services.async_register(
-            DOMAIN, SERVICE_MARK_AS_READ, _mark_as_read, schema=MARK_AS_READ_SCHEMA
-        )
 
     entry.async_on_unload(entry.add_update_listener(update_listener))
 

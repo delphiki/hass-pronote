@@ -20,9 +20,16 @@ def information_key(information) -> str:
 
 
 def information_answer(information) -> dict:
-    """Answer state of an information ("reponse" of its only question), {} when unknown."""
+    """Answer state of an information that only asks to confirm its reading, {} otherwise.
+
+    A survey (several questions, or a question whose genreReponse is not 0) needs a real
+    answer: confirming it would send an empty answer, which may not be changed afterwards.
+    """
     try:
-        return information._raw_content[0]["reponse"]["V"]
+        questions = information._raw_content
+        if len(questions) != 1 or questions[0]["genreReponse"] != 0:
+            return {}
+        return questions[0]["reponse"]["V"]
     except (AttributeError, IndexError, KeyError, TypeError):
         return {}
 

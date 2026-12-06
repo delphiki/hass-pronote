@@ -120,7 +120,7 @@ data:
   acknowledge: false     # true to also confirm the reading to the school
 ```
 
-Read and confirmed are two separate states in Pronote: reading an information never confirms it. Confirming is only done with `acknowledge: true`, the school then sees who confirmed and when, and it cannot be undone. The mark is applied by a refresh started right away, so the sensor shows the new state a few seconds later.
+Read and confirmed are two separate states in Pronote: reading an information never confirms it. Confirming is only done with `acknowledge: true`, the school then sees who confirmed and when, and it cannot be undone. A survey is never confirmed this way (it would get an empty answer): it is only marked as read. The mark is applied by a refresh started right away, so the sensor shows the new state a few seconds later.
 
 ## Cards
 
