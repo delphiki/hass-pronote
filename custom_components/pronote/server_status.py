@@ -8,6 +8,7 @@ import re
 from datetime import timedelta
 
 import aiohttp
+from pronotepy.ent import generic_func
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -26,6 +27,11 @@ PROBE_INTERVAL = timedelta(minutes=5)
 
 # Short timeout: we only need the HTTP status, never the page body.
 PROBE_TIMEOUT = 15
+
+# Some schools put a filter in front of Pronote that answers "400 Bad request"
+# to HA's default User-Agent (it contains "Python"), so the probe sends the
+# same User-Agent as pronotepy's own requests.
+PROBE_HEADERS = generic_func.HEADERS
 
 # Stable state slugs (the UI shows localized labels via translations).
 STATE_OPERATIONAL = "operational"
@@ -160,6 +166,7 @@ class PronoteServerStatusSensor(SensorEntity):
         try:
             async with session.get(
                 self._base_url,
+                headers=PROBE_HEADERS,
                 timeout=aiohttp.ClientTimeout(total=PROBE_TIMEOUT),
                 allow_redirects=True,
             ) as response:
