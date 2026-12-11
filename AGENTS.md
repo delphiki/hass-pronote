@@ -13,8 +13,8 @@ There is no test suite: a change is only as good as the testing done on a real P
 - No refactoring, renaming or reformatting of untouched lines.
 - Check open PRs and issues first: don't duplicate work already in progress.
 - No new tests, CI, linters or tooling in a functional PR.
-- Login, ENT and missing fields belong to pronotepy. Only patch it when something is broken,
-  in `pronotepy_hotfix.py`.
+- Login, ENT and missing fields belong to pronotepy. Only work around it when something is
+  broken or missing, in `pronotepy_hotfix.py` or a dedicated module.
 
 ## Code
 
@@ -32,8 +32,8 @@ There is no test suite: a change is only as good as the testing done on a real P
 - Reuse `PronoteGenericSensor` / `PronotePeriodRelatedSensor` before writing a new sensor class.
 - Events go through `compare_data`, are named `new_<singular>`, and their compare keys must
   exist in the formatted dict.
-- pronotepy hotfixes wrap the original method instead of copying it, and are guarded by
-  `pronotepy.__version__`.
+- pronotepy hotfixes wrap the original method when possible; a copied method is pinned to
+  `PATCHED_PRONOTEPY_VERSION`.
 - `manifest.json`: don't touch `version`, don't add a dependency HA Core already provides.
 - Black style. Log with `%s`, not f-strings.
 
