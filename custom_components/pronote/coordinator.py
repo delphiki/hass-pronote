@@ -8,7 +8,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import logging
+from pronotepy.dataClasses import Average as PronoteAverage
 from pronotepy.dataClasses import Period as PronotePeriod
+from pronotepy.dataClasses import Util as PronoteUtil
 from pronotepy.exceptions import ParsingError
 from .pronote_helper import *
 from .pronote_formatter import *
@@ -35,31 +37,45 @@ from .const import (
     INFO_SURVEY_LIMIT_MAX_DAYS,
     DISCUSSIONS_LIMIT,
     DISCUSSIONS_TAB,
+    DEFAULT_DISCUSSIONS_ENABLED,
     EVENT_TYPE,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_ALARM_OFFSET,
+    DEFAULT_PERIOD_TYPE,
     UPDATE_TIMEOUT,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def get_current_period(client):
+def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
     """Current period, falling back on client.periods for parent accounts."""
-    try:
-        return client.current_period
-    except Exception as ex:
-        _LOGGER.info("Error getting current period from pronote: %s", ex)
+    if period_type == DEFAULT_PERIOD_TYPE:
+        try:
+            return client.current_period
+        except Exception as ex:
+            _LOGGER.info("Error getting current period from pronote: %s", ex)
+        period_types = ("trimestre", "semestre")
+    else:
+        period_types = (period_type,)
     today = date.today()
     try:
         periods = [p for p in client.periods if p.start.date() <= today <= p.end.date()]
     except Exception as ex:
         _LOGGER.info("Error getting periods from pronote: %s", ex)
         return None
-    for period_type in ("trimestre", "semestre"):
+    for kind in period_types:
         for period in periods:
-            if period.name.lower().startswith(period_type):
+            if period.name.lower().startswith(kind):
                 return period
+    if period_type != DEFAULT_PERIOD_TYPE:
+        # a school may not declare the next one yet: stay on the last ended one
+        ended = [
+            p for p in client.periods
+            if p.name.lower().startswith(period_type) and p.end.date() < today
+        ]
+        if ended:
+            return max(ended, key=lambda p: p.end)
     return periods[0] if periods else None
 
 
@@ -100,11 +116,58 @@ def get_averages(period):
     if period is None:
         return None
     try:
-        averages = period.averages
-        return averages
+        response = period._client.post(
+            "DernieresNotes", 198, {"Periode": {"N": period.id, "L": period.name}}
+        )
+        services = response["dataSec"]["data"]["listeServices"]["V"]
     except Exception as ex:
         _LOGGER.info("Error getting averages from period (%s): %s", period.name, ex)
         return None
+    try:
+        return [PronoteAverage(service) for service in services]
+    except Exception:
+        # some schools leave out the class average/min/max, or a subject has no average yet
+        return _parse_averages_tolerant(services)
+
+
+def _raw_value(item: dict, key: str):
+    node = item.get(key)
+    if not isinstance(node, dict):
+        return None
+    value = node.get("V")
+    if isinstance(value, str) and "|" in value:
+        # Pronote special grades ("|1" = Absent, ...): same translation as pronotepy
+        try:
+            return PronoteUtil.grade_parse(value)
+        except Exception:
+            return None
+    return value
+
+
+def _parse_averages_tolerant(services):
+    averages = []
+    for item in services:
+        student = _raw_value(item, "moyEleve")
+        out_of = _raw_value(item, "baremeMoyEleve")
+        if student is None or out_of is None:
+            # the averages card needs both
+            continue
+        averages.append(
+            SimpleNamespace(
+                student=student,
+                class_average=_raw_value(item, "moyClasse"),
+                max=_raw_value(item, "moyMax"),
+                min=_raw_value(item, "moyMin"),
+                out_of=out_of,
+                default_out_of=_raw_value(item, "baremeMoyEleveParDefaut") or "",
+                subject=SimpleNamespace(
+                    id=item.get("N"), name=item.get("L"), groups=False
+                ),
+                background_color=(item.get("couleur") or None),
+            )
+        )
+    # Same as before the fallback when nothing is published: empty sensor
+    return averages or None
 
 
 def get_punishments(period):
@@ -209,6 +272,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "menus": [],
             "information_and_surveys": [],
             "discussions": [],
+            "unread_messages": [],
             "periods": [],
             "current_period": None,
             "previous_periods": [],
@@ -317,7 +381,9 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         )
 
         current_period = await self.hass.async_add_executor_job(
-            get_current_period, client
+            get_current_period,
+            client,
+            self.config_entry.options.get("period_type", DEFAULT_PERIOD_TYPE),
         )
 
         # Lessons
@@ -506,18 +572,30 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
 
         # Discussions (Pronote order kept: Discussion.date costs one request each)
         # a refused call makes pronotepy reset the session, which breaks the fetches below
-        if DISCUSSIONS_TAB not in client.communication.authorized_onglets:
+        if not self.config_entry.options.get(
+            "discussions", DEFAULT_DISCUSSIONS_ENABLED
+        ):
             self.data["discussions"] = None
+            self.data["unread_messages"] = None
+        elif DISCUSSIONS_TAB not in client.communication.authorized_onglets:
+            self.data["discussions"] = None
+            self.data["unread_messages"] = None
             _LOGGER.debug("Discussions tab not accessible to this account")
         else:
             try:
-                discussions = await self.hass.async_add_executor_job(client.discussions)
-                # trash and drafts are not conversations to follow
-                self.data["discussions"] = [
-                    d for d in discussions if not {"Trash", "Drafts"} & set(d.labels)
-                ][:DISCUSSIONS_LIMIT]
+                (
+                    self.data["discussions"],
+                    self.data["unread_messages"],
+                ) = await self.hass.async_add_executor_job(
+                    get_discussions,
+                    client,
+                    DISCUSSIONS_LIMIT,
+                    (previous_data or {}).get("discussions"),
+                    (previous_data or {}).get("unread_messages"),
+                )
             except Exception as ex:
                 self.data["discussions"] = None
+                self.data["unread_messages"] = None
                 _LOGGER.info("Error getting discussions from pronote: %s", ex)
 
         # No usable Discussion id in pronotepy: identify by (subject, creator)
@@ -527,6 +605,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             ["subject", "creator"],
             "new_discussion",
             format_discussion,
+        )
+        self.compare_data(
+            previous_data,
+            "unread_messages",
+            ["subject", "creator", "author", "date"],
+            "new_message",
+            lambda message: message,
         )
 
         # Absences
@@ -619,7 +704,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             _LOGGER.info("Error getting current period from pronote: %s", ex)
 
         # determine previous periods (handle only trimestres and semestres)
-        supported_period_types = ["trimestre", "semestre"]
+        supported_period_types = ["trimestre", "semestre", "mi-semestre"]
         period_type = None
         raw_previous_periods = []
         if raw_current_period is not None:
