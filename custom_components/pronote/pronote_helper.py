@@ -37,6 +37,7 @@ from . import pronotepy_hotfix  # noqa: F401
 
 from .pronote_formatter import format_unread_message
 
+from collections import Counter
 import json
 import logging
 import re
@@ -223,7 +224,17 @@ def get_discussions(
     ][:limit]
     known = {}
     if previous_discussions is not None and previous_messages is not None:
-        known = {_discussion_state(d): [] for d in previous_discussions if d.unread}
+        # a message only knows the subject and creator of its discussion:
+        # no reuse for the discussions that share them
+        before = Counter(
+            _discussion_state(d)[:2] for d in previous_discussions if d.unread
+        )
+        now = Counter(_discussion_state(d)[:2] for d in discussions if d.unread)
+        known = {
+            state: []
+            for state in map(_discussion_state, previous_discussions)
+            if state[2] and before[state[:2]] == now[state[:2]] == 1
+        }
         for message in previous_messages:
             for state, messages in known.items():
                 if state[:2] == (message["subject"], message["creator"]):
