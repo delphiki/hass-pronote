@@ -47,6 +47,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+GRADE_PERIOD_TYPES = ("trimestre", "semestre", "mi-semestre")
+
 
 def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
     """Current period, falling back on client.periods for parent accounts."""
@@ -77,6 +79,19 @@ def get_current_period(client, period_type=DEFAULT_PERIOD_TYPE):
         if ended:
             return max(ended, key=lambda p: p.end)
     return periods[0] if periods else None
+
+
+def is_history_period(period, current, period_type, today):
+    """Whether a period other than the current one gets its own sensors."""
+    kind = period.name.split(" ")[0].lower()
+    if kind not in GRADE_PERIOD_TYPES or period.name == current.name:
+        return False
+    if period_type != DEFAULT_PERIOD_TYPE:
+        # the user picks among every grading period that has started
+        return period.start.date() <= today
+    return (
+        kind == current.name.split(" ")[0].lower() and period.start < current.start
+    )
 
 
 def get_grades(period):
@@ -276,6 +291,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             "periods": [],
             "current_period": None,
             "previous_periods": [],
+            "history_periods": [],
             "active_periods": [],
             "next_alarm": None,
             "overall_average": None,
@@ -703,27 +719,30 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
         except Exception as ex:
             _LOGGER.info("Error getting current period from pronote: %s", ex)
 
-        # determine previous periods (handle only trimestres and semestres)
-        supported_period_types = ["trimestre", "semestre", "mi-semestre"]
-        period_type = None
-        raw_previous_periods = []
-        if raw_current_period is not None:
-            period_type = raw_current_period.name.split(" ")[0].lower()
-
-        if period_type in supported_period_types and raw_periods is not None:
+        # periods with their own sensors: the previous ones, or every started one
+        # when a grading period type is set
+        option = self.config_entry.options.get("period_type", DEFAULT_PERIOD_TYPE)
+        raw_history_periods = []
+        if raw_current_period is not None and raw_periods is not None:
             for period in raw_periods:
-                if (
-                        period.name.lower().startswith(period_type)
-                        and period.start < raw_current_period.start
-                ):
-                    raw_previous_periods.append(period)
+                if is_history_period(period, raw_current_period, option, date.today()):
+                    raw_history_periods.append(period)
                     period_key = slugify(period.name, separator="_")
+                    # periods of another type overlap the current one, which already
+                    # fires the events
+                    period_previous_data = (
+                        previous_data
+                        if is_history_period(
+                            period, raw_current_period, DEFAULT_PERIOD_TYPE, date.today()
+                        )
+                        else None
+                    )
 
                     self.data[
                         f"grades_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_grades, period)
                     self.compare_data(
-                        previous_data,
+                        period_previous_data,
                         f"grades_{period_key}",
                         ["date", "subject", "grade_out_of"],
                         "new_grade",
@@ -736,7 +755,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                         f"absences_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_absences, period)
                     self.compare_data(
-                        previous_data,
+                        period_previous_data,
                         f"absences_{period_key}",
                         ["from", "to"],
                         "new_absence",
@@ -746,7 +765,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                         f"delays_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_delays, period)
                     self.compare_data(
-                        previous_data,
+                        period_previous_data,
                         f"delays_{period_key}",
                         ["date", "minutes"],
                         "new_delay",
@@ -756,7 +775,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                         f"evaluations_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_evaluations, period)
                     self.compare_data(
-                        previous_data,
+                        period_previous_data,
                         f"evaluations_{period_key}",
                         ["name", "date", "subject"],
                         "new_evaluation",
@@ -766,7 +785,7 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
                         f"punishments_{period_key}"
                     ] = await self.hass.async_add_executor_job(get_punishments, period)
                     self.compare_data(
-                        previous_data,
+                        period_previous_data,
                         f"punishments_{period_key}",
                         ["date", "nature", "giver", "circumstances"],
                         "new_punishment",
@@ -789,8 +808,13 @@ class PronoteDataUpdateCoordinator(TimestampDataUpdateCoordinator):
             if raw_current_period is not None
             else None
         )
+        self.data["history_periods"] = [
+            _serialize_period(p) for p in raw_history_periods
+        ]
         self.data["previous_periods"] = [
-            _serialize_period(p) for p in raw_previous_periods
+            _serialize_period(p)
+            for p in raw_history_periods
+            if is_history_period(p, raw_current_period, DEFAULT_PERIOD_TYPE, date.today())
         ]
         self.data["active_periods"] = self.data["previous_periods"] + (
             [self.data["current_period"]]
