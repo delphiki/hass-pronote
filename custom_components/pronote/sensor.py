@@ -156,7 +156,7 @@ async def async_setup_entry(
         ),
     ]
 
-    for period in coordinator.data["previous_periods"]:
+    for period in coordinator.data["history_periods"]:
         period_key = slugify(period.name, separator="_")
         placeholders = {"period": period.name}
         sensors.extend(
@@ -228,7 +228,7 @@ async def async_setup_entry(
     async_add_entities(sensors, False)
 
     known_period_keys = {
-        slugify(p.name, separator="_") for p in coordinator.data["previous_periods"]
+        slugify(p.name, separator="_") for p in coordinator.data["history_periods"]
     }
 
     @callback
@@ -236,7 +236,7 @@ async def async_setup_entry(
         # needed so new (tri|se)mestre show up without a restart of HA
         current = {
             slugify(p.name, separator="_")
-            for p in (coordinator.data or {}).get("previous_periods", [])
+            for p in (coordinator.data or {}).get("history_periods", [])
         }
         if current - known_period_keys:
             hass.config_entries.async_schedule_reload(config_entry.entry_id)
