@@ -1,12 +1,14 @@
 {
     "config": {
         "abort": {
-            "already_configured": "Equipamento já configurado"
+            "already_configured": "Equipamento já configurado",
+            "reauth_successful": "A nova autenticação foi bem-sucedida"
         },
         "error": {
             "cannot_connect": "Falha na ligação",
             "invalid_auth": "Falha na autenticação",
-            "unknown": "Erro inesperado"
+            "unknown": "Erro inesperado",
+            "https_required": "Para ler o código é preciso aceder ao Home Assistant por HTTPS. Caso contrário, use a opção de código QR e cole o conteúdo JSON."
         },
         "step": {
             "parent": {
@@ -23,19 +25,299 @@
 			"username_password_login": {
                 "data": {
                     "ent": "ENT",
-                    "password": "Senha",
+                    "password": "Palavra-passe",
                     "url": "URL",
                     "username": "Utilizador",
                     "device_name": "Nome do dispositivo",
                     "account_pin": "PIN da conta"
+                },
+                "sections": {
+                    "double_auth": {
+                        "name": "Autenticação dupla",
+                        "description": "Apenas se a sua escola usar autenticação dupla (o Pronote pede um PIN quando inicia sessão num dispositivo novo). Caso contrário, deixe vazio.",
+                        "data": {
+                            "device_name": "Nome do dispositivo",
+                            "account_pin": "PIN da conta"
+                        },
+                        "data_description": {
+                            "device_name": "Nome com que o Home Assistant aparece nos seus dispositivos de confiança do Pronote",
+                            "account_pin": "O PIN que o Pronote pede num dispositivo novo"
+                        }
+                    }
                 }
             },
 			"qr_code_login": {
                 "data": {
-					"qr_code_json": "JSON version of QR",
-                    "qr_code_pin": "Pin code"
+					"qr_code_json": "Versão JSON do código QR",
+                    "qr_code_pin": "Código PIN"
                 },
-				"description": "JSON of QR Code"
+                "sections": {
+                    "double_auth": {
+                        "name": "Autenticação dupla",
+                        "description": "Apenas se a sua escola usar autenticação dupla (o Pronote pede um PIN quando inicia sessão num dispositivo novo). Caso contrário, deixe vazio.",
+                        "data": {
+                            "device_name": "Nome do dispositivo",
+                            "account_pin": "PIN da conta"
+                        },
+                        "data_description": {
+                            "device_name": "Nome com que o Home Assistant aparece nos seus dispositivos de confiança do Pronote",
+                            "account_pin": "O PIN que o Pronote pede num dispositivo novo"
+                        }
+                    }
+                },
+				"description": "Colar o JSON do código QR"
+            },
+            "qr_scan": {
+                "title": "Ler o código QR",
+                "description": "[Abra a página de leitura]({url}), permita a câmara e aponte para o código QR mostrado pelo Pronote."
+            },
+            "qr_scan_pin": {
+                "title": "PIN do código QR",
+                "description": "Código QR lido. Introduza o PIN escolhido ao criar o código QR.",
+                "data": {
+                    "qr_code_pin": "PIN usado ao criar o código QR"
+                },
+                "sections": {
+                    "double_auth": {
+                        "name": "Autenticação dupla",
+                        "description": "Apenas se a sua escola usar autenticação dupla (o Pronote pede um PIN quando inicia sessão num dispositivo novo). Caso contrário, deixe vazio.",
+                        "data": {
+                            "device_name": "Nome do dispositivo",
+                            "account_pin": "PIN da conta"
+                        },
+                        "data_description": {
+                            "device_name": "Nome com que o Home Assistant aparece nos seus dispositivos de confiança do Pronote",
+                            "account_pin": "O PIN que o Pronote pede num dispositivo novo"
+                        }
+                    }
+                }
+            },
+            "qr_scan_failed": {
+                "title": "Ligação recusada",
+                "description": "O Pronote recusou a ligação: o PIN está errado ou o código QR expirou (só é válido durante alguns minutos).",
+                "menu_options": {
+                    "qr_scan_pin": "Voltar a introduzir o PIN",
+                    "qr_scan": "Ler um novo código QR"
+                }
+            },
+            "reauth_menu": {
+                "title": "Nova autenticação",
+                "description": "As credenciais do Pronote de {name} já não são válidas. Como pretende indicar o novo código QR?",
+                "menu_options": {
+                    "reauth_confirm": "Colar o JSON do código QR",
+                    "reauth_scan": "Experimental: ler o código QR a partir do telemóvel"
+                }
+            },
+            "reauth_scan": {
+                "title": "Ler o novo código QR",
+                "description": "[Abra a página de leitura]({url}), permita a câmara e aponte para o novo código QR mostrado pelo Pronote."
+            },
+            "reauth_scan_pin": {
+                "title": "PIN do código QR",
+                "description": "Código QR lido. Introduza o PIN escolhido ao criar o código QR.",
+                "data": {
+                    "qr_code_pin": "PIN usado ao criar o código QR"
+                },
+                "sections": {
+                    "double_auth": {
+                        "name": "Autenticação dupla",
+                        "description": "Apenas se a sua escola usar autenticação dupla (o Pronote pede um PIN quando inicia sessão num dispositivo novo). Caso contrário, deixe vazio.",
+                        "data": {
+                            "device_name": "Nome do dispositivo",
+                            "account_pin": "PIN da conta"
+                        },
+                        "data_description": {
+                            "device_name": "Nome com que o Home Assistant aparece nos seus dispositivos de confiança do Pronote",
+                            "account_pin": "O PIN que o Pronote pede num dispositivo novo"
+                        }
+                    }
+                }
+            },
+            "reauth_scan_failed": {
+                "title": "Ligação recusada",
+                "description": "O Pronote recusou a ligação: o PIN está errado ou o código QR expirou (só é válido durante alguns minutos).",
+                "menu_options": {
+                    "reauth_scan_pin": "Voltar a introduzir o PIN",
+                    "reauth_scan": "Ler um novo código QR"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Autenticar novamente",
+                "description": "As credenciais do Pronote de {name} já não são válidas. Introduza novas credenciais, ou um novo código QR e o respetivo PIN.",
+                "data": {
+                    "url": "URL",
+                    "username": "Utilizador",
+                    "password": "Palavra-passe",
+                    "ent": "ENT",
+                    "qr_code_json": "Versão JSON do código QR",
+                    "qr_code_pin": "Código PIN"
+                },
+                "sections": {
+                    "double_auth": {
+                        "name": "Autenticação dupla",
+                        "description": "Apenas se a sua escola usar autenticação dupla (o Pronote pede um PIN quando inicia sessão num dispositivo novo). Caso contrário, deixe vazio.",
+                        "data": {
+                            "device_name": "Nome do dispositivo",
+                            "account_pin": "PIN da conta"
+                        },
+                        "data_description": {
+                            "device_name": "Nome com que o Home Assistant aparece nos seus dispositivos de confiança do Pronote",
+                            "account_pin": "O PIN que o Pronote pede num dispositivo novo"
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "selector": {
+        "connection_type": {
+            "options": {
+                "username_password": "Nome de utilizador e palavra-passe",
+                "qrcode": "Código QR",
+                "qrcode_scan": "Experimental: ler o código QR a partir do telemóvel"
+            }
+        },
+        "account_type": {
+            "options": {
+                "eleve": "Aluno",
+                "parent": "Encarregado de educação"
+            }
+        },
+        "period_type": {
+            "options": {
+                "auto": "Automático",
+                "trimestre": "Trimestres",
+                "semestre": "Semestres",
+                "mi-semestre": "Meios semestres"
+            }
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "description": "Personalize o funcionamento da integração",
+                "data": {
+                    "nickname": "Defina uma alcunha para o seu filho",
+                    "refresh_interval": "Intervalo de atualização dos dados (em minutos)",
+                    "lunch_break_time": "Hora limite do intervalo de almoço (HH:MM)",
+                    "alarm_offset": "Antecedência do alarme (em minutos, antes da primeira aula do dia)",
+                    "discussions": "Mostrar as conversas (o separador de mensagens é partilhado pela conta: ative-o apenas num dos filhos)",
+                    "period_type": "Período de avaliação"
+                },
+                "data_description": {
+                    "period_type": "Automático: o período que o PRONOTE indica como atual. Escolha um quando a escola declarar vários tipos de períodos e as notas ficarem vazias."
+                }
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "server_status": {
+                "name": "Estado do servidor",
+                "state": {
+                    "operational": "Operacional",
+                    "maintenance": "Em manutenção",
+                    "error": "Erro",
+                    "unreachable": "Inacessível"
+                }
+            },
+            "class": {
+                "name": "Turma"
+            },
+            "pronote_version": {
+                "name": "Versão do Pronote"
+            },
+            "lessons_today": {
+                "name": "Horário de hoje"
+            },
+            "lessons_tomorrow": {
+                "name": "Horário de amanhã"
+            },
+            "lessons_next_day": {
+                "name": "Horário do dia seguinte"
+            },
+            "lessons_period": {
+                "name": "Horário do período"
+            },
+            "homework": {
+                "name": "Trabalhos de casa"
+            },
+            "homework_period": {
+                "name": "Trabalhos de casa do período"
+            },
+            "grades": {
+                "name": "Notas"
+            },
+            "grades_period": {
+                "name": "Notas {period}"
+            },
+            "absences": {
+                "name": "Faltas"
+            },
+            "absences_period": {
+                "name": "Faltas {period}"
+            },
+            "evaluations": {
+                "name": "Avaliações"
+            },
+            "evaluations_period": {
+                "name": "Avaliações {period}"
+            },
+            "averages": {
+                "name": "Médias"
+            },
+            "averages_period": {
+                "name": "Médias {period}"
+            },
+            "punishments": {
+                "name": "Castigos"
+            },
+            "punishments_period": {
+                "name": "Castigos {period}"
+            },
+            "delays": {
+                "name": "Atrasos"
+            },
+            "delays_period": {
+                "name": "Atrasos {period}"
+            },
+            "overall_average": {
+                "name": "Média geral"
+            },
+            "overall_average_period": {
+                "name": "Média geral {period}"
+            },
+            "information_and_surveys": {
+                "name": "Informações e inquéritos"
+            },
+            "discussions": {
+                "name": "Conversas"
+            },
+            "ical_url": {
+                "name": "URL iCal do horário"
+            },
+            "next_alarm": {
+                "name": "Próximo alarme"
+            },
+            "menus": {
+                "name": "Ementas"
+            },
+            "current_period": {
+                "name": "Período atual"
+            },
+            "periods": {
+                "name": "Períodos"
+            },
+            "previous_periods": {
+                "name": "Períodos anteriores"
+            },
+            "active_periods": {
+                "name": "Períodos ativos"
+            }
+        },
+        "calendar": {
+            "timetable": {
+                "name": "Horário"
             }
         }
     }
